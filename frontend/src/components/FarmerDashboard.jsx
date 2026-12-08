@@ -1,4 +1,4 @@
-
+﻿
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -49,7 +49,10 @@ import DemoMarketPrices from "./DemoMarketPrices";
 
 import "./FarmerDashboard.css";
 
-const API_BASE_URL = import.meta.env.VITE_BACKEND_API_URL || "https://agri-sense-bd-project.onrender.com/api";
+const API_BASE_URL =
+  import.meta.env.VITE_BACKEND_API_URL ||
+  "https://agri-sense-bd-project.onrender.com/api";
+
 const REFRESH_INTERVAL = 5000;
 
 const initialCropForm = {
@@ -68,7 +71,6 @@ const initialProfileForm = {
   upazila: "",
 };
 
-/* Crop name translations */
 const cropNameTranslations = {
   rice: "ধান",
   paddy: "ধান",
@@ -248,12 +250,14 @@ function FarmerDashboard({ user, onLogout }) {
   const [refreshing, setRefreshing] = useState(false);
   const [savingCrop, setSavingCrop] = useState(false);
   const [editingCropId, setEditingCropId] = useState(null);
+
   const [editCropForm, setEditCropForm] = useState({
     land_area: "",
     planting_date: "",
     farming_status: "PLANNED",
     notes: "",
   });
+
   const [savingCropUpdate, setSavingCropUpdate] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [deletingCropId, setDeletingCropId] = useState(null);
@@ -262,7 +266,6 @@ function FarmerDashboard({ user, onLogout }) {
   const [success, setSuccess] = useState("");
   const [lastUpdated, setLastUpdated] = useState(null);
 
-  /* Translate crop name without changing backend data */
   function getCropName(crop) {
     const name =
       crop.crop_name ||
@@ -465,33 +468,89 @@ function FarmerDashboard({ user, onLogout }) {
     [profitRows]
   );
 
-  const apiRevenue = Number(
-    profitData.total_revenue ??
-      profitData.total_sales ??
-      profitData.total_income ??
-      0
+  /*
+   * FINANCIAL SUMMARY
+   * Read values from both dashboard API and crop-sales API.
+   */
+
+  const getFirstNumber = (sources, fields) => {
+    for (const source of sources) {
+      for (const field of fields) {
+        const value = source?.[field];
+
+        if (
+          value !== undefined &&
+          value !== null &&
+          value !== ""
+        ) {
+          const number = Number(value);
+
+          if (Number.isFinite(number)) {
+            return number;
+          }
+        }
+      }
+    }
+
+    return 0;
+  };
+
+  const apiRevenue = getFirstNumber(
+    [profitData, dashboard],
+    [
+      "total_revenue",
+      "total_sales",
+      "total_income",
+      "revenue",
+      "sales_revenue",
+    ]
   );
 
-  const apiExpenses = Number(
-    profitData.total_expenses ??
-      profitData.total_cost ??
-      profitData.total_expense ??
-      0
+  const apiExpenses = getFirstNumber(
+    [profitData, dashboard],
+    [
+      "total_expenses",
+      "total_cost",
+      "total_expense",
+      "total_costs",
+      "farming_expense",
+      "expense",
+    ]
   );
 
-  const totalRevenue = apiRevenue > 0 ? apiRevenue : rowRevenue;
+  const totalRevenue =
+    apiRevenue !== 0 ? apiRevenue : rowRevenue;
 
-  const totalCost = apiExpenses > 0 ? apiExpenses : rowExpenses;
+  const totalCost =
+    apiExpenses !== 0 ? apiExpenses : rowExpenses;
 
-  const apiProfit =
-    profitData.total_profit ??
-    profitData.profit ??
-    profitData.net_profit;
+  const apiProfit = getFirstNumber(
+    [profitData, dashboard],
+    [
+      "total_profit",
+      "profit",
+      "net_profit",
+      "profit_loss",
+    ]
+  );
 
-  const profitLoss =
-    apiProfit !== undefined && apiProfit !== null
-      ? Number(apiProfit)
-      : totalRevenue - totalCost;
+  const hasApiProfit = [profitData, dashboard].some((source) =>
+    [
+      "total_profit",
+      "profit",
+      "net_profit",
+      "profit_loss",
+    ].some(
+      (field) =>
+        source?.[field] !== undefined &&
+        source?.[field] !== null &&
+        source?.[field] !== ""
+    )
+  );
+
+  const profitLoss = hasApiProfit
+    ? apiProfit
+    : totalRevenue - totalCost;
 
   const handleCropFormChange = (event) => {
     const { name, value } = event.target;
@@ -793,6 +852,7 @@ function FarmerDashboard({ user, onLogout }) {
       setSavingCropUpdate(false);
     }
   };
+
   const handleDeleteCrop = async (crop) => {
     const cropId = getCropId(crop);
 
@@ -1508,6 +1568,7 @@ function FarmerDashboard({ user, onLogout }) {
                       </div>
                     </form>
                   )}
+
                   <div className="dashboard-panel">
                     {myCrops.length === 0 ? (
                       <div className="empty-state">
@@ -1844,5 +1905,3 @@ function FarmerDashboard({ user, onLogout }) {
 }
 
 export default FarmerDashboard;
-
-
