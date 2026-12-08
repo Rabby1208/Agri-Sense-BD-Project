@@ -7,10 +7,7 @@ const db = require("../config/db");
 
 exports.getListings = async (req, res) => {
     try {
-        const {
-            search,
-            district
-        } = req.query;
+        const { search, district } = req.query;
 
         let sql = `
             SELECT
@@ -33,7 +30,7 @@ exports.getListings = async (req, res) => {
             INNER JOIN crops c
                 ON c.id = fc.crop_id
             INNER JOIN farmer_profiles fp
-                ON fp.id = fc.farmer_id
+                ON fp.user_id = fc.farmer_id
             WHERE ml.status = 'ACTIVE'
               AND ml.available_quantity > 0
               AND fc.farming_status = 'HARVESTED'
@@ -77,7 +74,7 @@ exports.getListings = async (req, res) => {
 
 exports.createListing = async (req, res) => {
     try {
-        const userId = req.user.id;
+        const userId = Number(req.user.id);
 
         const {
             farmer_crop_id,
@@ -87,6 +84,26 @@ exports.createListing = async (req, res) => {
             location,
             description
         } = req.body;
+
+        // DEBUG LOG
+        console.log("========== MARKETPLACE DEBUG ==========");
+        console.log({
+            userId,
+            farmer_crop_id,
+            quantity,
+            price_per_unit
+        });
+        console.log("=======================================");
+
+        if (
+            !Number.isInteger(userId) ||
+            userId <= 0
+        ) {
+            return res.status(401).json({
+                success: false,
+                message: "Invalid authenticated user."
+            });
+        }
 
         if (
             !farmer_crop_id ||
@@ -99,28 +116,42 @@ exports.createListing = async (req, res) => {
             });
         }
 
+        const cropId = Number(farmer_crop_id);
+        const listingQuantity = Number(quantity);
+        const price = Number(price_per_unit);
+
         if (
-            !Number.isFinite(Number(quantity)) ||
-            Number(quantity) <= 0 ||
-            !Number.isFinite(Number(price_per_unit)) ||
-            Number(price_per_unit) <= 0
+            !Number.isInteger(cropId) ||
+            cropId <= 0 ||
+            !Number.isFinite(listingQuantity) ||
+            listingQuantity <= 0 ||
+            !Number.isFinite(price) ||
+            price <= 0
         ) {
             return res.status(400).json({
                 success: false,
-                message: "Invalid quantity or price."
+                message: "Invalid crop, quantity or price."
             });
         }
 
+        // farmer_crops.farmer_id references users.id
         const [crops] = await db.execute(
-            `SELECT fc.id
-             FROM farmer_crops fc
-             INNER JOIN farmer_profiles fp
-                ON fp.id = fc.farmer_id
-             WHERE fc.id = ?
-               AND fp.user_id = ?
-               AND fc.farming_status = 'HARVESTED'`,
-            [farmer_crop_id, userId]
+            `SELECT
+                id,
+                farmer_id,
+                farming_status
+             FROM farmer_crops
+             WHERE id = ?
+               AND farmer_id = ?
+               AND farming_status = 'HARVESTED'`,
+            [cropId, userId]
         );
+
+        console.log("MARKETPLACE OWNERSHIP CHECK:", {
+            requestedCropId: cropId,
+            authenticatedUserId: userId,
+            matchedCrops: crops
+        });
 
         if (crops.length === 0) {
             return res.status(404).json({
@@ -142,11 +173,11 @@ exports.createListing = async (req, res) => {
             )
             VALUES (?, ?, ?, ?, ?, ?, ?)`,
             [
-                farmer_crop_id,
-                Number(quantity),
-                Number(quantity),
+                cropId,
+                listingQuantity,
+                listingQuantity,
                 unit || "KG",
-                Number(price_per_unit),
+                price,
                 location || null,
                 description || null
             ]
@@ -174,7 +205,7 @@ exports.createListing = async (req, res) => {
 
 exports.getMyListings = async (req, res) => {
     try {
-        const userId = req.user.id;
+        const userId = Number(req.user.id);
 
         const [rows] = await db.execute(
             `SELECT
@@ -185,9 +216,7 @@ exports.getMyListings = async (req, res) => {
                 ON fc.id = ml.farmer_crop_id
              INNER JOIN crops c
                 ON c.id = fc.crop_id
-             INNER JOIN farmer_profiles fp
-                ON fp.id = fc.farmer_id
-             WHERE fp.user_id = ?
+             WHERE fc.farmer_id = ?
              ORDER BY ml.created_at DESC`,
             [userId]
         );
@@ -213,18 +242,16 @@ exports.getMyListings = async (req, res) => {
 
 exports.deleteListing = async (req, res) => {
     try {
-        const userId = req.user.id;
-        const listingId = req.params.id;
+        const userId = Number(req.user.id);
+        const listingId = Number(req.params.id);
 
         const [result] = await db.execute(
             `UPDATE marketplace_listings ml
              INNER JOIN farmer_crops fc
                 ON fc.id = ml.farmer_crop_id
-             INNER JOIN farmer_profiles fp
-                ON fp.id = fc.farmer_id
              SET ml.status = 'INACTIVE'
              WHERE ml.id = ?
-               AND fp.user_id = ?
+               AND fc.farmer_id = ?
                AND ml.status != 'INACTIVE'`,
             [listingId, userId]
         );
